@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Экспедиционный клуб ФУ — БРС</title>
+  <link rel="icon" href="assets/club-logo.png">
+  <link rel="stylesheet" href="interface.css">
+</head>
+<body>
+  <header class="sitebar">
+    <div class="site-title"><b>БРС</b><span>Экспедиционный клуб</span></div>
+    <span class="headerbadge">Баллы демонстрационные</span>
+  </header>
+  <aside aria-label="Разделы клуба">
+    <div class="brand">
+      <img src="assets/club-logo.png" width="52" height="52" alt="">
+      <div><b>Экспедиционный клуб</b><small>Финансовый университет</small></div>
+    </div>
+    <nav class="tabs" id="nav" aria-label="Навигация"></nav>
+    <div class="account" id="account"></div>
+  </aside>
+  <main id="main"></main>
+  <footer>Демонстрационная история и начисления · Данные хранятся в этом браузере</footer>
+  <script src="roster-september-2026.js"></script>
+  <script src="participation.js"></script><script>
+const KEY='fu-brs-demo-v3', TODAY='2026-12-09';
+const baseTypes=[['lecture','Лекция','tour',2],['training','Тренировка','tour',3],['hike','ПВД','tour',5],['trip','Многодневный поход','tour',20],['organize','Организация похода','org',15],['lead','Проведение тренировки','org',8],['custom','Дополнительная деятельность','extra',0]];const catNames={tour:'Туризм',org:'Организация',extra:'Допы'}; const colors={tour:'#275d7e',org:'#a6562d',extra:'#7a858d'};const fmt=n=>Number(n).toLocaleString('ru-RU',{maximumFractionDigits:2});const day=(a,b)=>Math.round((Date.parse(a)-Date.parse(b))/86400000);const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function addSeptemberRoster(state) {
+  const batch = 'recruitment-2026-09';
+  state.rosterImports ??= [];
+  if (state.rosterImports.includes(batch)) return false;
+  const firstUserId = Math.max(15, ...state.users.map(u => u.id)) + 1;
+  state.users.push(...september2026Surnames.map((name, index) => ({
+    id: firstUserId + index, name, joined: '2026-12-08',
+  })));
+  state.rosterImports.push(batch);
+  return true;
+}
+
+
+function addDemoHistory(state) {
+  const groups = [
+    {
+      count: level => level < 3 ? 2 : 3 + level % 4,
+      events: [
+        ['lecture', 'Ориентирование по карте', 58],
+        ['lecture', 'Снаряжение для осенних походов', 49],
+        ['lecture', 'Разбор маршрута', 40],
+        ['lecture', 'Погода и планирование выхода', 28],
+        ['lecture', 'Первая помощь в походе', 16],
+        ['lecture', 'Подготовка к зимним ПВД', 7],
+      ],
+    },
+    {
+      count: level => level < 4 ? 2 + level % 2 : 4 + level % 3,
+      events: [
+        ['training', 'Работа с верёвкой', 55], ['training', 'Узлы', 45],
+        ['training', 'Ориентирование на местности', 36], ['training', 'Переправы', 25],
+        ['training', 'Оказание первой помощи', 13], ['training', 'Сбор группового снаряжения', 4],
+      ],
+    },
+    {
+      count: level => level < 6 ? 1 + level % 2 : 3 + level % 3,
+      events: [
+        ['hike', 'ПВД по лесным тропам', 52], ['hike', 'ПВД с ориентированием', 44],
+        ['trip', 'Двухдневный учебный поход', 32], ['hike', 'ПВД с ночным ориентированием', 21],
+        ['trip', 'Двухдневный осенний маршрут', 11], ['hike', 'Зимний ПВД', 2],
+      ],
+    },
+    {
+      count: level => 1 + level % 3,
+      events: [
+        ['organize', 'Подготовка учебного похода', 34],
+        ['lead', 'Проведение тренировки по переправам', 25],
+        ['organize', 'Организация зимнего ПВД', 3],
+      ],
+    },
+    {
+      count: level => 1 + (level + 1) % 3,
+      events: [
+        ['custom', 'Обновление памятки по снаряжению', 32, 10],
+        ['custom', 'Сбор и разметка фотографий', 20, 12],
+        ['custom', 'Подготовка материалов для новичков', 5, 15],
+      ],
+    },
+  ];
+
+  for (const [groupIndex, group] of groups.entries()) {
+    for (const [eventIndex, [kind, title, daysAgo, suggested]] of group.events.entries()) {
+      const [, , cat, weight] = baseTypes.find(([id]) => id === kind);
+      const points = suggested ?? weight;
+      const participants = state.users.flatMap((u, index) => {
+        const level = index * 7 % state.users.length;
+        const order = (eventIndex + Math.floor(index / 3) + groupIndex) % group.events.length;
+        if (order >= group.count(level)) return [];
+        const organizer = kind === 'hike' && (index + eventIndex) % 4 === 0;
+        const role = organizer ? 'Завпит' : defaultRole(kind);
+        const individual = kind === 'custom' ? points + index % 7 - 3 : points + (organizer ? 2 : 0);
+        const comment = organizer ? 'Составил меню и подготовил продукты для группы.' : '';
+        return [{id: u.id, role, comment, proposedPoints: individual, points: individual}];
+      });
+      const votes = adminIds.slice(0, 2).map(admin => ({admin, choice: 'yes'}));
+      state.events.push({
+        id: state.next++, type: kind, title: 'Демо · ' + title, cat, points, demo: true,
+        date: new Date(Date.parse(TODAY) - daysAgo * 86400000).toISOString().slice(0, 10),
+        version: state.rules.version, status: 'approved', participants, votes,
+        desc: 'Демонстрационная запись.', evidence: '',
+      });
+    }
+  }
+}
+
+function configureDemoRoster(state) {
+  if (state.rosterFormat === 'demo-history-20-v1') return false;
+  addSeptemberRoster(state);
+
+  const active = state.users.filter(u => u.id > 15).slice(0, 20);
+  const activeIds = new Set(active.map(u => u.id));
+  const retired = state.users.filter(u => !activeIds.has(u.id));
+  const oldDemo = state.events.filter(e => e.demo ||
+    (e.id <= 50 && e.desc === 'Демонстрационное событие') ||
+    (e.id === 51 && e.title === 'Новый модуль сайта' && e.evidence === 'Демонстрация результата')
+  );
+  if (retired.length || oldDemo.length) {
+    const archive = state.archivedDemo ??= {users: [], events: []};
+    archive.users.push(...retired);
+    archive.events.push(...oldDemo);
+    const oldDemoIds = new Set(oldDemo.map(e => e.id));
+    state.events = state.events.filter(e => !oldDemoIds.has(e.id));
+  }
+  state.users = active;
+  addDemoHistory(state);
+  if (state.date < TODAY) state.date = TODAY;
+  state.rosterFormat = 'demo-history-20-v1';
+  return true;
+}
+
+function seed() {
+  const state = {
+    users: [],
+    types: baseTypes.map(([id,name,cat,points]) => ({id,name,cat,points})),
+    rules: {version:1,year:.2,window:730,gateWindow:180,hikes:3,training:4,lecture:50,seats:10,cap:0},
+    events: [], audit: [], snapshots: [], date: TODAY, next: 1,
+  };
+  configureDemoRoster(state);
+  return state;
+}
+
+let s;
+try { s = JSON.parse(localStorage.getItem(KEY)) || seed(); } catch { s = seed(); }
+let tab = 'rank', detail = s.users[0].id;
+const save = () => {
+  try { localStorage.setItem(KEY, JSON.stringify(s)); }
+  catch(e) { alert('Не удалось сохранить локально: ' + e.message); }
+};
+function audit(action, desc) {
+  s.audit.unshift({time: new Date().toLocaleString('ru-RU'), action, desc});
+  save();
+}
+if (configureDemoRoster(s)) audit('Обновление демо-рейтинга', '20 участников, демонстрационные мероприятия и начисления.');
+const type=id=>s.types.find(t=>t.id===id);const user=id=>s.users.find(u=>u.id===id) ?? (s.archivedDemo?.users.some(u=>u.id===id) ? {id, name:'Архив · '+memberLogin(id)} : undefined);const factor=(d,r=s.rules)=>d<0||d>r.window?0:Math.pow(r.year,d/365);function calc(date=s.date,r=s.rules){return s.users.filter(u=>day(date,u.joined)>=0).map(u=>{let sums={tour:0,org:0,extra:0},raw=0,hs=0,ts=0,l=0,den=0,items=[];for(const e of s.events){if(e.status!=='approved')continue;let age=day(date,e.date);if(age<0||(!e.demo&&day(e.date,u.joined)<0))continue;let p=e.participants.find(p=>p.id===u.id);if(age<=r.gateWindow){if(e.type==='lecture'){den++;if(p)l++}if(p&&e.type==='hike')hs++;if(p&&e.type==='trip')hs++;if(p&&e.type==='training')ts++}if(p){let f=factor(age,r),v=p.points*f;sums[e.cat]+=v;raw+=p.points;items.push({e,p,age,f,v})}}let counted=r.cap>0?Math.min(sums.extra,r.cap*sums.tour):sums.extra;let pct=den?100*l/den:null;let ok=hs>=r.hikes&&ts>=r.training&&(r.lecture===0||(pct!==null&&pct>=r.lecture));return {u,sums,raw,hs,ts,l,den,pct,ok,total:sums.tour+sums.org+counted,counted,items}}).sort((a,b)=>b.total-a.total||b.sums.tour-a.sums.tour||a.u.id-b.u.id)}
+const tabs=[['rank','Рейтинг'],['events','События'],['new','Добавить событие'],['approve','Согласование'],['settings','Правила'],['audit','Аудит и награды'],['model','Концепция']];function go(t){tab=t;render()}function render(){document.getElementById('nav').innerHTML=tabs.map(([id,n])=>`<button class="${tab===id?'active':''}" onclick="go('${id}')">${n}${id==='approve'?' · '+s.events.filter(e=>e.status==='pending').length:''}</button>`).join('');document.getElementById('main').innerHTML=({rank,events,newEvent,approve,settings,auditPage,model}[tab==='new'?'newEvent':tab==='audit'?'auditPage':tab])()}
+function rank(){let all=calc(),eligible=all.filter(x=>x.ok),winners=eligible.slice(0,s.rules.seats),cut=winners.at(-1),firstOut=eligible[s.rules.seats],p=all.find(x=>x.u.id===detail)||all[0];return `<div class="card rank-overview"><div class="page-heading"><h1>Рейтинг клуба</h1><div><label for="rating-date">Дата расчёта</label><input id="rating-date" type="date" value="${s.date}" onchange="s.date=this.value||'${TODAY}';save();render()"></div></div><div class="rating-stats"><div><small>Участники</small><div class="metric">${all.length}</div></div><div><small>Выполнили минимум</small><div class="metric">${eligible.length}</div></div><div><small>Бесплатные места</small><div class="metric">${s.rules.seats}</div></div><div><small>Баллы на границе наград</small><div class="metric">${cut?fmt(cut.total):'—'}</div></div></div></div><div class="card"><div class="sectionhead"><div><h3>Участники клуба</h3><p class="muted">По имени можно открыть историю начислений.</p></div></div><div class="tablewrap"><table class="rank-table"><thead><tr><th>№</th><th>Участник</th><th class="rank-wide">Туризм</th><th class="rank-wide">Орг.</th><th class="rank-wide">Допы*</th><th class="rank-score">БРС</th><th class="rank-wide">ПВД/походы</th><th class="rank-wide">Трен.</th><th class="rank-wide">Лекции</th><th class="rank-award">Награда</th></tr></thead><tbody>${all.map((x,i)=>`<tr class="${x===firstOut?'cut':''}"><td><span class="ranknum ${i<3?'top':''}">${i+1}</span></td><td><button class="person" onclick="detail=${x.u.id};render();document.getElementById('profile').scrollIntoView({behavior:'smooth'})"><span>${esc(x.u.name)}</span></button>${mobileBreakdown(x)}</td><td class="rank-wide">${fmt(x.sums.tour)}</td><td class="rank-wide">${fmt(x.sums.org)}</td><td class="rank-wide">${fmt(x.counted)}</td><td><b>${fmt(x.total)}</b><div class="bar">${['tour','org','extra'].map(c=>`<span style="background:${colors[c]};width:${100*(c==='extra'?x.counted:x.sums[c])/Math.max(all[0]?.total||1,1)}%"></span>`).join('')}</div></td><td class="rank-wide">${x.hs}/${s.rules.hikes}</td><td class="rank-wide">${x.ts}/${s.rules.training}</td><td class="rank-wide">${x.pct===null?'—':fmt(x.pct)+'%'}</td><td><span class="tag ${x.ok?'':'warn'}">${winners.includes(x)?'Место '+(winners.indexOf(x)+1):x.ok?'Резерв '+(eligible.indexOf(x)-winners.length+1):'Нет допуска'}</span></td></tr>`).join('')}</tbody></table></div><p class="muted">* Учитываемые допы. Сортировка по точным баллам, затем туристическим баллам, затем ID (демо-правило равенства).</p>${firstOut&&cut?`<div class="note">Граница наград: ${esc(cut.u.name)} — ${fmt(cut.total)}; следующий допущенный — ${esc(firstOut.u.name)} (${fmt(firstOut.total)}). Разница ${fmt(cut.total-firstOut.total)} баллов.</div>`:'<div class="note">Допущенных участников не больше числа мест. Незанятые места остаются свободными.</div>'}</div>${p?profile(p,cut):''}`}
+function profile(p,cut){let r=s.rules;return `<div class="card" id="profile"><h2>${esc(p.u.name)}</h2><div class="grid"><div><small>Актуальный вклад</small><div class="metric">${fmt(p.total)}</div></div><div><small>Исторические исходные баллы</small><div class="metric">${fmt(p.raw)}</div></div><div><small>Допуск к наградам</small><div class="metric" style="font-size:21px">${p.ok?'Выполнен':'Не выполнен'}</div></div></div><p>Походы: ${p.hs}/${r.hikes} · Тренировки: ${p.ts}/${r.training} · Лекции: ${p.l}/${p.den} (${p.pct===null?'нет доступных лекций':fmt(p.pct)+'%'})</p><p>${p.ok?'Обязательные условия выполнены.':`Не хватает походов: ${Math.max(0,r.hikes-p.hs)}, тренировок: ${Math.max(0,r.training-p.ts)}; лекции: ${p.pct===null?'нет данных':p.pct<r.lecture?'ниже порога':'норма'}.`} ${cut&&p.total<cut.total?'Разрыв до текущей границы: '+fmt(cut.total-p.total)+' баллов (без учёта будущих изменений).':''}</p>${r.cap>0?`<p>Допы: заработано с затуханием ${fmt(p.sums.extra)}, учтено ${fmt(p.counted)}.</p>`:''}<h3>Из чего состоит рейтинг</h3><div class="tablewrap"><table><tr><th>Дата</th><th>Событие</th><th>Роль</th><th>Исходно</th><th>Возраст</th><th>Коэффициент</th><th>Сейчас</th></tr>${p.items.sort((a,b)=>b.e.date.localeCompare(a.e.date)).map(x=>`<tr><td>${x.e.date}</td><td>${esc(x.e.title)}</td><td>${esc(participationRole(x.e, x.p))}${participationComment(x.p)}</td><td>${pointsBreakdown(x.e, x.p)}</td><td>${x.age} д.</td><td>${x.f.toFixed(3)}</td><td>${fmt(x.v)}</td></tr>`).join('')}</table></div><p class="muted">Сумма строк до возможного ограничения допов. События вне окна остаются в истории, но дают 0.</p></div>`}
+function events(){return `<div class="card"><div class="page-heading"><h1>Журнал событий</h1><button class="primary" onclick="go('new')">+ Добавить</button></div><input class="event-search" type="search" aria-label="Поиск по названию" placeholder="Поиск по названию" oninput="document.querySelectorAll('[data-event]').forEach(x=>x.hidden=!x.dataset.event.includes(this.value.toLowerCase()))"><div class="tablewrap"><table><tr><th>Дата</th><th>Событие</th><th>Категория</th><th>Участников</th><th>Базовые баллы</th><th>Статус</th><th></th></tr>${[...s.events].sort((a,b)=>b.date.localeCompare(a.date)).map(e=>`<tr data-event="${esc(e.title.toLowerCase())}"><td>${e.date}</td><td><details><summary>${esc(e.title)}</summary><small>${esc(e.desc)}</small><ul class="event-participations">${e.participants.map(p=>`<li>${esc(user(p.id)?.name)} · ${esc(participationRole(e, p))} · ${pointsBreakdown(e, p)}${participationComment(p)}</li>`).join('')}</ul></details></td><td>${catNames[e.cat]}</td><td>${e.participants.length}</td><td>${fmt(e.points)}</td><td>${{approved:'Подтверждено',pending:'На проверке',rejected:'Отклонено',void:'Аннулировано'}[e.status]}</td><td>${e.status==='approved'?`<button onclick="voidEvent(${e.id})">Аннулировать</button>`:''}</td></tr>`).join('')}</table></div></div>`}function voidEvent(id){let reason=prompt('Причина аннулирования (обязательна)');if(!reason?.trim())return;let e=s.events.find(e=>e.id===id);e.status='void';audit('Аннулирование',e.title+': '+reason);render()}
+function settings(){let r=s.rules;return `<div class="card"><h2>Правила расчёта · версия ${r.version}</h2><p>Изменения применяются к текущему расчёту после сохранения. Уже начисленные исходные баллы не переписываются; ранее зафиксированные итоги наград сохраняются.</p><form onsubmit="saveRules(event)"><div class="grid">${[['year','Остаток через год, %',r.year*100,1,100],['window','Окно рейтинга, дней',r.window,1,36500],['gateWindow','Окно обязательного минимума, дней',r.gateWindow,1,3650],['hikes','Минимум походов',r.hikes,0,100],['training','Минимум тренировок',r.training,0,100],['lecture','Минимум посещаемости лекций, %',r.lecture,0,100],['seats','Количество бесплатных мест',r.seats,1,1000],['cap','Лимит допов × туризм (0 — отключён)',r.cap,0,100]].map(([k,n,v,min,max])=>`<div><label>${n}</label><input name="${k}" type="number" required min="${min}" max="${max}" step="${k==='cap'?'0.1':'1'}" value="${v}"></div>`).join('')}</div><p><button class="primary">Сохранить новую версию правил</button></p></form></div><div class="card"><h3>Кривая актуальности</h3><div class="tablewrap"><svg viewBox="0 0 640 220" style="width:100%;min-width:320px;max-width:760px">${[0,.25,.5,.75,1].map(v=>`<line x1="45" x2="620" y1="${185-165*v}" y2="${185-165*v}" stroke="#dce4df"/><text x="38" y="${189-165*v}" text-anchor="end" font-size="11">${v*100}%</text>`).join('')}<path fill="none" stroke="#17634d" stroke-width="3" d="${Array.from({length:101},(_,i)=>`${i?'L':'M'}${45+i*5.75} ${185-165*factor(Math.round(i*730/100))}`).join(' ')}"/>${[0,180,365,545,730].map(d=>`<text x="${45+d/730*575}" y="205" font-size="11" text-anchor="middle">${d} д.</text>`).join('')}</svg></div><p>Через 180 дней: ${fmt(factor(180)*100)}%; через 365 дней: ${fmt(factor(365)*100)}%. За пределами окна вклад равен нулю.</p></div><div class="card"><h3>Каталог шаблонов</h3><form onsubmit="saveTypes(event)"><div class="tablewrap"><table><tr><th>Название</th><th>Категория</th><th>Баллы</th></tr>${s.types.filter(t=>t.id!=='custom').map(t=>`<tr><td>${esc(t.name)}</td><td>${catNames[t.cat]}</td><td><input name="${esc(t.id)}" type="number" min="0" max="1000" required value="${t.points}"></td></tr>`).join('')}</table></div><p><button class="primary">Обновить шаблоны</button></p></form><hr><h3>Новый шаблон</h3><form onsubmit="addType(event)"><div class="grid"><div><label>Название</label><input name="name" required></div><div><label>Категория</label><select name="cat"><option value="tour">Туризм</option><option value="org">Организация</option><option value="extra">Допы</option></select></div><div><label>Баллы</label><input name="points" type="number" required min="0" max="1000" value="5"></div></div><p><button>Добавить шаблон</button></p></form><small>Новый шаблон даёт баллы в выбранной категории; обязательные счётчики походов, тренировок и лекций привязаны к основным типам.</small></div>`}function saveRules(ev){ev.preventDefault();let d=new FormData(ev.target),old={...s.rules};for(let k of Object.keys(s.rules))if(d.has(k))s.rules[k]=+d.get(k)/(k==='year'?100:1);s.rules.version++;audit('Правила v'+s.rules.version,JSON.stringify(old)+' → '+JSON.stringify(s.rules));render()}function saveTypes(ev){ev.preventDefault();let d=new FormData(ev.target),old=JSON.stringify(s.types);s.types.forEach(t=>{if(d.has(t.id))t.points=+d.get(t.id)});s.rules.version++;audit('Шаблоны v'+s.rules.version,old+' → '+JSON.stringify(s.types));render()}function addType(ev){ev.preventDefault();let d=new FormData(ev.target);s.types.push({id:'type'+s.next++,name:d.get('name').trim(),cat:d.get('cat'),points:+d.get('points')});s.rules.version++;audit('Новый шаблон',d.get('name'));render()}
+function auditPage(){return `<div class="card"><h2>Распределение мест и фиксация рейтинга</h2><p>Текущая дата расчёта: ${s.date}. Версия правил: ${s.rules.version}. Перед фиксацией завершите согласование и апелляции. Допуск по БРС не заменяет проверку безопасности конкретного маршрута.</p><button class="primary" onclick="freeze()">Зафиксировать рейтинг и места</button> <button onclick="exportData()">Экспорт JSON</button></div><div class="card"><h3>Зафиксированные результаты</h3>${s.snapshots.map((x,i)=>`<details><summary>${esc(x.name)} · ${x.date} · v${x.rules.version}</summary><p>${x.winners.map((w,j)=>`${j+1}. ${esc(w.name)} — ${fmt(w.total)}`).join('<br>')}</p><button onclick="download('snapshot-${i+1}.json',s.snapshots[${i}])">Скачать снимок</button></details>`).join('')||'Снимков пока нет.'}</div><div class="card"><h3>Журнал изменений</h3>${s.audit.map(a=>`<details><summary>${esc(a.time)} · ${esc(a.action)}</summary><div class="mono">${esc(a.desc)}</div></details>`).join('')||'Демонстрационные исходные данные. Новые действия будут записываться здесь.'}</div><div class="card"><h3>Апелляция и корректировка</h3><p>В демо ошибочное событие можно аннулировать с указанием причины и создать корректное событие. В production необходимы отдельные заявки на апелляцию, независимое рассмотрение и неизменяемые корректирующие транзакции.</p><button onclick="if(confirm('Удалить все локальные изменения и восстановить демо?')){s=seed();detail=demoUser=s.users[0].id;save();go('rank')}">Сбросить демонстрацию</button></div>`}function freeze(){if(s.events.some(e=>e.status==='pending'))return alert('Сначала завершите согласование заявок');let name=prompt('Название экспедиции / награды');if(!name?.trim())return;let rows=calc().map(x=>({id:x.u.id,name:x.u.name,total:x.total,eligible:x.ok,breakdown:x.sums,hikes:x.hs,training:x.ts,attendance:x.pct}));s.snapshots.unshift({name,date:s.date,createdAt:new Date().toISOString(),rules:{...s.rules},types:JSON.parse(JSON.stringify(s.types)),events:JSON.parse(JSON.stringify(s.events)),users:JSON.parse(JSON.stringify(s.users)),rows,winners:rows.filter(x=>x.eligible).slice(0,s.rules.seats)});audit('Фиксация рейтинга',name);render()}function download(name,data){let url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}function exportData(){download('club-brs-data.json',s)}
+function model(){return `<div class="card"><h2>Концепция БРС</h2><p>Цель — измерять актуальный вклад участника и сохранять обязательность туристической подготовки. Не процент от максимума и не среднее, а взвешенная сумма событий с временным затуханием.</p><div class="formula"><math display="block"><mrow><mi>R</mi><mo>(</mo><mi>u</mi><mo>,</mo><mi>T</mi><mo>)</mo><mo>=</mo><munder><mo>∑</mo><mi>e</mi></munder><mi>p</mi><mo>(</mo><mi>u</mi><mo>,</mo><mi>e</mi><mo>)</mo><mo>×</mo><msup><mi>q</mi><mfrac><mrow><mi>T</mi><mo>−</mo><mi mathvariant="normal">date</mi><mo>(</mo><mi>e</mi><mo>)</mo></mrow><mn>365</mn></mfrac></msup></mrow></math><p>В сумму входят подтверждённые события с возрастом от 0 до N дней.</p></div><p>q — остаток через год; N — скользящее окно. p(u, e) — итоговые баллы участника за событие. Для шаблона форма подставляет вес из каталога и разрешает персональную корректировку. Для всех типов итоговые баллы вступают в силу после двух голосов администраторов «За». Все события затухают одинаково. Дополнительный лимит, если включён: min(допы, k × туризм).</p><div class="grid"><div><h3>Туризм</h3><p>Лекции, тренировки, ПВД, походы. Обязательные минимумы для наград.</p></div><div><h3>Организация</h3><p>Роли организаторов и инструкторов. Отдельные подтверждённые результаты.</p></div><div><h3>Допы</h3><p>Свободное описание, результат, баллы, согласование. Медиа, IT, закупки, ярмарки, партнёрства.</p></div></div></div><div class="card"><h3>Почему не только процент?</h3><p>4 из 4 лекций — 100%, 12 из 30 — 40%. Первый участник регулярнее, второй посетил больше. Поэтому посещаемость — отдельный показатель и условие допуска; вклад — сумма баллов. Знаменатель включает подтверждённые лекции после вступления за окно допуска. При отсутствии лекций положительный порог не выполнен. В production нужна явная модель доступности мероприятий и исключений.</p><h3>Почему храним отдельные события?</h3><p>200 участников × 150 мероприятий × 25% посещаемости = 7 500 связей в год. При условных 250 байтах на связь это около 1,9 МБ без индексов и файлов. Счётчики можно получить из событий, обратное невозможно.</p><div class="note mono">event_types 1 ── N events 1 ── N participations N ── 1 users\nparticipations 1 ── N approvals\nscoring_rules / point_transactions / appeals / rating_snapshots</div><p>В production: PostgreSQL, обычный backend API, транзакции, уникальные ключи участия, ролевой доступ, версионирование, аудит. Не нужны Kafka и микросервисы. Этот HTML моделирует логику, но не обеспечивает серверную безопасность.</p></div><div class="card"><h3>Оценка дополнительных задач</h3><div class="tablewrap scoring-examples"><table><tr><th>Баллы (ориентир)</th><th>Результат</th></tr>${[[3,'Мелкая помощь'],[5,'Небольшая задача'],[10,'Самостоятельный полезный результат'],[20,'Крупная задача'],[40,'Завершённый проект'],[80,'Стратегический результат']].map(([p,n])=>`<tr><td>${p}</td><td>${n}</td></tr>`).join('')}</table></div><p>Произвольные значения разрешены, но должны быть обоснованы. Оцениваем полезность, трудоёмкость, ответственность и фактический результат. Крупные задачи лучше согласовывать заранее. Нельзя согласовывать собственные баллы; аналогичные работы оцениваются сопоставимо.</p><h3>Что проверить перед запуском</h3><p>На реальных данных проверить веса и частоты событий, сезонность, пороги и чувствительность ТОП-10. Длительные проекты делить на принятые этапы. Для новичков не учитывать лекции до вступления. Зафиксировать правила до конкурса и не менять условия задним числом.</p></div><div class="card"><h3>Сценарии для обсуждения с командой</h3><ol><li>Создайте лекцию и отметьте участников.</li><li>Создайте ПВД, задайте роль руководителю и проверьте его итоговые баллы.</li><li>Создайте дополнительное событие и подтвердите его голосами двух администраторов.</li><li>Посмотрите разработчика с высоким вкладом, но недостаточной туристической активностью.</li><li>Измените дату расчёта на полгода вперёд и сравните рейтинг.</li><li>Измените коэффициент затухания и оцените устойчивость состава победителей.</li><li>Аннулируйте ошибочное событие, затем проверьте журнал.</li><li>После согласования всех заявок зафиксируйте результаты награды.</li></ol></div>`}
+function renameUser(id){const u=user(id);if(!u)return;const n=prompt('Фамилия, имя, отчество',u.name);if(n&&n.trim()){u.name=n.trim();save();render()}}
+let demoRole='admin',demoUser=s.users[0].id;const roleNames={admin:'Администратор 1',admin2:'Администратор 2',admin3:'Администратор 3',member:'Участник'};const glyph={rank:'▤',events:'▦',new:'＋',approve:'✓',settings:'⚙',audit:'◷',model:'◇',accounts:'♙',mine:'◎',login:'↪'};function roleSwitch(v){const stay=adminIds.includes(demoRole)&&adminIds.includes(v);demoRole=v;if(!stay)tab=v==='member'?'mine':'rank';render()}function loginPage(){return `<div class="card loginbox"><h2>Вход в клуб</h2><p class="muted">Учётные записи выдаются администратором. Открытой регистрации нет.</p><label>Логин</label><input id="loginname" placeholder="${memberLogin(s.users[0].id)}" value="${memberLogin(demoUser)}"><label>Пароль</label><input id="loginpass" type="password" placeholder="Временный пароль" value="demo"><p><button class="primary" onclick="demoLogin()">Войти в демо</button></p><p class="muted">Для показа используйте ${memberLogin(s.users[0].id)} / demo. Это имитация, не настоящая авторизация.</p></div>`}function demoLogin(){let id=Number(document.getElementById('loginname').value.replace('ek-',''));if(!s.users.some(u=>u.id===id)||document.getElementById('loginpass').value!=='demo')return alert('Для демонстрации: '+memberLogin(s.users[0].id)+' / demo');demoUser=id;roleSwitch('member')}function memberLogin(id){return 'ek-'+String(id).padStart(4,'0')}function accountsPage(){return `<div class="card"><h2>Учётные записи</h2><p class="muted">Закрытая регистрация · выдача доступа ответственным лицом</p><div class="note">В рабочей системе администратор создаёт случайный логин и одноразовый пароль, участник меняет пароль при первом входе. Пароль хранится только как защищённый хеш. Здесь показан сценарий, реальные пароли не создаются.</div><div class="tablewrap"><table><tr><th>Участник</th><th>Логин</th><th>Роль</th><th>Статус</th><th>Доступ</th></tr>${s.users.map(u=>`<tr><td>${esc(u.name)} <button onclick="renameUser(${u.id})" title="Изменить ФИО">✎</button></td><td>${memberLogin(u.id)}</td><td>Участник</td><td><span class="tag">Активен</span></td><td><button onclick="demoUser=${u.id};roleSwitch('member')">Посмотреть кабинет</button></td></tr>`).join('')}</table></div></div><div class="card"><h3>Разграничение прав</h3><p>Участник: собственная история и закрытый рейтинг участников. Организатор: отметка посещения своих событий. Три администратора: утверждение событий, выдача и отзыв доступа, настройка правил.</p><p>Публичная часть сайта не содержит персональных рейтингов. Закрытая часть требует серверной проверки прав. Самостоятельная выдача логинов не отменяет требования 152-ФЗ, если данные позволяют определить человека.</p></div>`}function mine(){let p=calc().find(x=>x.u.id===demoUser);return p?profile(p,calc().filter(x=>x.ok)[s.rules.seats-1]):'<div class="card">Нет данных на выбранную дату.</div>'}function memberRank(){let all=calc();return `<div class="card"><h2>Рейтинг участников</h2><div class="tablewrap"><table><tr><th>Место</th><th>Участник</th><th>БРС</th><th>Допуск</th></tr>${all.map((x,i)=>`<tr><td>${i+1}</td><td>${x.u.id===demoUser?'Вы · ':''}${esc(x.u.name)}</td><td><b>${fmt(x.total)}</b></td><td>${x.ok?'Выполнен':'Не выполнен'}</td></tr>`).join('')}</table></div></div>`}render=function(){let allowed=adminIds.includes(demoRole)?[...tabs,['accounts','Учётные записи'],['login','Экран входа']]:[['mine','Мой кабинет'],['rank','Рейтинг'],['model','Концепция'],['login','Экран входа']];if(!allowed.some(x=>x[0]===tab))tab=allowed[0][0];renderNavigation(allowed);let fn=({accounts:accountsPage,mine,login:loginPage,rank:demoRole==='member'?memberRank:rank,events,new:newEvent,approve,settings,audit:auditPage,model})[tab];document.getElementById('main').innerHTML=fn();if(tab==='new')updateForm()};
+function mobileBreakdown(x) {
+  const rows = [
+    ['Туризм', fmt(x.sums.tour)], ['Орг.', fmt(x.sums.org)], ['Допы', fmt(x.counted)],
+    ['Походы', x.hs + '/' + s.rules.hikes], ['Тренировки', x.ts + '/' + s.rules.training],
+    ['Лекции', x.pct === null ? '—' : fmt(x.pct) + '%'],
+  ];
+  return `<details class="mobile-breakdown"><summary>Разбивка</summary><dl>${rows.map(([name, value]) =>
+    `<dt>${name}</dt><dd>${value}</dd>`).join('')}</dl></details>`;
+}
+
+const mobilePrimary = {admin: ['rank', 'events', 'new'], member: ['mine', 'rank']};
+
+function renderNavigation(allowed) {
+  const primary = mobilePrimary[demoRole === 'member' ? 'member' : 'admin'];
+  const secondary = allowed.filter(([id]) => !primary.includes(id));
+  const pendingCount = s.events.filter(e => e.status === 'pending').length;
+  const button = ([id, name], className = '') => {
+    const active = tab === id;
+    const label = id === 'new' ? '<span class="desktop-nav-label">Добавить событие</span><span class="mobile-nav-label">Добавить</span>' : name;
+    return `<button type="button" class="${className} ${active ? 'active' : ''}" data-tab="${id}" ${active ? 'aria-current="page"' : ''} onclick="goFromNavigation('${id}')">
+      <span class="navicon" aria-hidden="true">${glyph[id] || '·'}</span>${label}${id === 'approve' ? ' · ' + pendingCount : ''}</button>`;
+  };
+  const account = `<label>Режим демонстрации<select onchange="roleSwitch(this.value)">
+    ${Object.entries(roleNames).map(([v,n]) => `<option value="${v}" ${v === demoRole ? 'selected' : ''}>${n}</option>`).join('')}
+    </select></label>`;
+  document.getElementById('account').innerHTML = account;
+  document.getElementById('nav').innerHTML = allowed.map(entry => button(entry, primary.includes(entry[0]) ? '' : 'nav-secondary')).join('') +
+    `<details class="mobile-nav-more"><summary class="${primary.includes(tab) ? '' : 'active'}">Ещё <span aria-hidden="true">⌄</span></summary>
+    <div class="mobile-nav-panel">${secondary.map(entry => button(entry)).join('')}<div class="account">${account}</div></div></details>`;
+}
+
+function goFromNavigation(id) {
+  go(id);
+  const target = document.querySelector(`#nav > [data-tab="${id}"]`);
+  if (target?.getClientRects().length) target.focus({preventScroll: true});
+  else document.querySelector('.mobile-nav-more > summary')?.focus({preventScroll: true});
+}
+
+document.addEventListener('click', event => {
+  const menu = document.querySelector('.mobile-nav-more[open]');
+  if (menu && !menu.contains(event.target)) menu.open = false;
+});
+
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  const menu = document.querySelector('.mobile-nav-more[open]');
+  if (menu) {
+    menu.open = false;
+    menu.querySelector('summary').focus();
+  }
+});
+render();</script></body></html>

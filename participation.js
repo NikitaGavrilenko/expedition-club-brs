@@ -1,0 +1,313 @@
+const roleOptions = [
+  'Участник', 'Руководитель', 'Организатор', 'Завпит', 'Завснар',
+  'Инструктор', 'Помощник', 'Докладчик',
+];
+
+function defaultRole(typeId) {
+  if (typeId === 'organize') return 'Организатор';
+  if (typeId === 'lead') return 'Инструктор';
+  return 'Участник';
+}
+
+function participationRole(e, p) {
+  return p.role ?? defaultRole(e.type);
+}
+
+function pointsBreakdown(e, p) {
+  if (p.proposedPoints === undefined) return fmt(p.points);
+  if (e.type === 'custom') {
+    if (p.points === null) return fmt(p.proposedPoints) + ' предложено';
+    return fmt(p.points) + ' · предложено ' + fmt(p.proposedPoints);
+  }
+  const adjustment = p.proposedPoints - e.points;
+  const display = fmt(p.points ?? p.proposedPoints);
+  if (adjustment === 0) return display;
+  const sign = adjustment > 0 ? ' + ' : ' − ';
+  return display + ' (' + fmt(e.points) + sign + fmt(Math.abs(adjustment)) + ')';
+}
+
+function participationComment(p) {
+  return p.comment ? `<small class="participation-comment">${esc(p.comment)}</small>` : '';
+}
+
+function participationSummary(e, p) {
+  const summary = [user(p.id)?.name, participationRole(e, p), pointsBreakdown(e, p)];
+  if (p.comment) summary.push('Комментарий: ' + p.comment);
+  return summary.join(' · ');
+}
+
+function newEvent() {
+  const nameCounts = new Map();
+  for (const {name} of s.users) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+  return `<div class="card"><h2>Добавить событие</h2>
+  <form class="event-form" onsubmit="saveClubEvent(event)">
+    <div class="grid">
+      <div><label for="etype">Тип события</label>
+        <select id="etype" onchange="updateForm()">${s.types.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select>
+      </div>
+      <div><label for="edate">Дата выполнения</label><input id="edate" type="date" required max="${TODAY}" value="${TODAY}"></div>
+    </div>
+    <label for="etitle">Название</label><input id="etitle" required placeholder="Например: ПВД в Подмосковье">
+    <label for="edesc">Описание / результат</label><textarea id="edesc" rows="3" placeholder="Что произошло или что сделано"></textarea>
+    <div id="customFields" hidden><div class="grid">
+      <div><label for="epoints">Баллы по умолчанию</label><input id="epoints" type="number" min="1" max="1000" required value="10" oninput="syncParticipation()"></div>
+      <div><label for="eevidence">Подтверждение результата</label><input id="eevidence" required placeholder="Ссылка, документ, отчёт"></div>
+    </div></div>
+    <fieldset class="participants">
+      <legend>Участники</legend>
+      <p class="muted">Отметьте участников. Форма подставит роль и баллы по умолчанию для каждого.</p>
+      <div class="participant-tools">
+        <div><label for="member-search">Поиск участников</label>
+          <input id="member-search" type="search" placeholder="Имя или фамилия" oninput="filterParticipants()" onkeydown="if(event.key==='Enter') event.preventDefault()">
+        </div>
+        <label class="member-choice"><input id="selected-only" type="checkbox" onchange="filterParticipants()"> Только выбранные</label>
+      </div>
+      <div class="row"><button id="select-members" type="button" onclick="selectMembers(true)">Выбрать всех</button><button id="clear-members" type="button" onclick="selectMembers(false)">Снять весь выбор</button></div>
+      <datalist id="participationRoles">${roleOptions.map(role => `<option value="${role}">`).join('')}</datalist>
+      <div class="participation-list">${s.users.map(u => `<div class="participation-row">
+        <label class="member-choice"><input class="member" type="checkbox" value="${u.id}" onchange="syncParticipation()"> ${esc(u.name)}${nameCounts.get(u.name) > 1 ? ` <small>${memberLogin(u.id)}</small>` : ''}</label>
+        <div class="participation-fields" hidden>
+          <label>Роль<input class="participation-role" list="participationRoles" required maxlength="80" oninput="markParticipationEdit(this)" oninvalid="revealInvalidParticipation(this)"></label>
+          <div class="participation-score">
+            <label for="points-${u.id}">Баллы</label>
+            <div class="score-stepper">
+              <button type="button" aria-label="Уменьшить на 1 балл" onclick="stepParticipation(this, -1)">−</button>
+              <input id="points-${u.id}" class="participation-points" type="number" min="0" max="1000" required oninput="markParticipationEdit(this)" oninvalid="revealInvalidParticipation(this)">
+              <button type="button" aria-label="Увеличить на 1 балл" onclick="stepParticipation(this, 1)">+</button>
+            </div>
+          </div>
+          <button type="button" class="participation-reset" onclick="resetParticipation(this)" title="Вернуть роль и баллы по умолчанию">Сбросить</button>
+          <span class="participation-adjustment" hidden></span>
+          <label class="participation-note">Комментарий об участии
+            <textarea class="participation-note-input" rows="2" maxlength="500" placeholder="Например, составил меню и закупил продукты"></textarea>
+          </label>
+        </div>
+      </div>`).join('')}</div>
+      <p id="no-participants" class="muted" hidden></p>
+    </fieldset>
+    <div class="note" id="preview"></div>
+    <div class="event-actions">
+      <span id="selected-count" aria-live="polite">Выбрано 0 из ${s.users.length}</span>
+      <button class="primary" type="submit">Отправить на согласование</button>
+    </div>
+  </form></div>`;
+}
+
+function formType() {
+  return type(document.getElementById('etype').value);
+}
+
+function basePoints(t) {
+  return t.id === 'custom' ? document.getElementById('epoints').value : String(t.points);
+}
+
+function updateForm() {
+  const custom = formType().id === 'custom';
+  const fields = document.getElementById('customFields');
+  fields.hidden = !custom;
+  fields.querySelectorAll('input').forEach(input => input.disabled = !custom);
+  syncParticipation();
+}
+
+function updateDefault(input, value) {
+  if (!input.dataset.edited) input.value = value;
+  input.dataset.default = value;
+}
+
+function markParticipationEdit(input) {
+  if (input.value === input.dataset.default) delete input.dataset.edited;
+  else input.dataset.edited = 'true';
+  if (input.classList.contains('participation-points')) showAdjustment(input);
+}
+
+function showAdjustment(input) {
+  const fields = input.closest('.participation-fields');
+  const label = fields.querySelector('.participation-adjustment');
+  const [minus, plus] = fields.querySelectorAll('.score-stepper button');
+  minus.setAttribute('aria-disabled', String(input.valueAsNumber <= Number(input.min)));
+  plus.setAttribute('aria-disabled', String(input.valueAsNumber >= Number(input.max)));
+  const base = Number(input.dataset.default);
+  const change = input.valueAsNumber - base;
+  label.hidden = !input.dataset.default || !input.validity.valid || !change;
+  if (!label.hidden) {
+    label.textContent = fmt(input.valueAsNumber) + ' = ' + fmt(base) +
+      (change > 0 ? ' + ' : ' − ') + fmt(Math.abs(change));
+  }
+}
+
+function stepParticipation(button, step) {
+  const input = button.closest('.score-stepper').querySelector('input');
+  const value = Number.isFinite(input.valueAsNumber)
+    ? Math.round(input.valueAsNumber)
+    : Number(input.dataset.default);
+  input.value = Math.max(Number(input.min), Math.min(Number(input.max), value + step));
+  markParticipationEdit(input);
+}
+
+function syncParticipation() {
+  const t = formType();
+  const points = basePoints(t);
+  for (const row of document.querySelectorAll('.participation-row')) {
+    const selected = row.querySelector('.member').checked;
+    row.querySelector('.participation-fields').hidden = !selected;
+    const role = row.querySelector('.participation-role');
+    const score = row.querySelector('.participation-points');
+    role.disabled = score.disabled = !selected;
+    updateDefault(role, defaultRole(t.id));
+    updateDefault(score, points);
+    showAdjustment(score);
+  }
+  document.getElementById('preview').textContent = t.id === 'custom'
+    ? 'Администраторы голосуют за событие и предложенные баллы. Для утверждения нужны два голоса «За».'
+    : 'Базовые баллы по шаблону · ' + points + ' · версия правил ' + s.rules.version;
+  filterParticipants();
+}
+
+function filterParticipants() {
+  const search = document.getElementById('member-search').value.trim().toLocaleLowerCase('ru');
+  const selectedOnly = document.getElementById('selected-only').checked;
+  let visible = 0;
+  let selected = 0;
+  const rows = document.querySelectorAll('.participation-row');
+  for (const row of rows) {
+    const checked = row.querySelector('.member').checked;
+    const name = row.querySelector('.member-choice').textContent.toLocaleLowerCase('ru');
+    row.hidden = !name.includes(search) || (selectedOnly && !checked);
+    if (!row.hidden) visible++;
+    if (checked) selected++;
+  }
+  const empty = document.getElementById('no-participants');
+  empty.hidden = visible > 0;
+  if (!empty.hidden) empty.textContent = selectedOnly && !search
+    ? 'Пока никто не выбран.'
+    : 'Участники по этому запросу не найдены.';
+
+  const select = document.getElementById('select-members');
+  select.hidden = selectedOnly;
+  select.disabled = visible === 0;
+  select.textContent = search ? 'Выбрать найденных' : 'Выбрать всех';
+  document.getElementById('clear-members').disabled = selected === 0;
+  const count = document.getElementById('selected-count');
+  const countText = 'Выбрано ' + selected + ' из ' + rows.length;
+  if (count.textContent !== countText) count.textContent = countText;
+}
+
+function revealInvalidParticipation(input) {
+  if (!input.closest('.participation-row').hidden) return;
+  document.getElementById('member-search').value = '';
+  filterParticipants();
+}
+
+function selectMembers(selected) {
+  const members = selected ? '.participation-row:not([hidden]) .member' : '.member';
+  document.querySelectorAll(members).forEach(input => input.checked = selected);
+  syncParticipation();
+}
+
+function resetParticipation(button) {
+  button.closest('.participation-fields').querySelectorAll('input').forEach(input => {
+    input.value = input.dataset.default;
+    markParticipationEdit(input);
+  });
+}
+
+function saveClubEvent(ev) {
+  ev.preventDefault();
+  const t = formType();
+  const date = document.getElementById('edate').value;
+  const title = document.getElementById('etitle').value.trim();
+  const custom = t.id === 'custom';
+  const selected = [...ev.target.querySelectorAll('.member:checked')];
+  if (!title) return alert('Введите название');
+  if (!selected.length) return alert('Выберите участников');
+  if (selected.some(input => day(date, user(Number(input.value)).joined) < 0)) {
+    return alert('Дата события раньше вступления одного из участников');
+  }
+  const participants = selected.map(input => {
+    const row = input.closest('.participation-row');
+    const proposedPoints = row.querySelector('.participation-points').valueAsNumber;
+    return {
+      id: Number(input.value),
+      role: row.querySelector('.participation-role').value.trim() || defaultRole(t.id),
+      comment: row.querySelector('.participation-note-input').value.trim(),
+      proposedPoints,
+      points: null,
+    };
+  });
+
+  const e = {
+    id: s.next++, type: t.id, cat: t.cat, title, date,
+    points: Number(basePoints(t)), version: s.rules.version,
+    status: 'pending',
+    participants, votes: [],
+    desc: document.getElementById('edesc').value,
+    evidence: custom ? document.getElementById('eevidence').value : '',
+  };
+  s.events.push(e);
+  const breakdown = participants.map(p => participationSummary(e, p));
+  audit('Создание события', e.title + ' · базовые баллы ' + fmt(e.points) + '\n' + breakdown.join('\n'));
+  go('approve');
+}
+
+
+const adminIds = ['admin', 'admin2', 'admin3'];
+const choiceLabels = {yes: 'За', no: 'Против'};
+
+function approvalBallots(e) {
+  return e.votes.filter(v => adminIds.includes(v.admin));
+}
+
+function approvalProgress(e) {
+  const ballots = approvalBallots(e);
+  return adminIds.map(admin => {
+    const choice = ballots.find(v => v.admin === admin)?.choice;
+    return ' <span>' + roleNames[admin] + ' · ' + (choiceLabels[choice] ?? 'Ожидается голос') + '</span>';
+  }).join('');
+}
+
+function approve() {
+  const pending = s.events.filter(e => e.status === 'pending');
+  const decisions = s.events.filter(e => e.votes.length && e.status !== 'pending');
+  return `<div class="card"><h2>Согласование</h2>
+    <p>Два голоса «За» утверждают событие и предложенные баллы. Два голоса «Против» отклоняют заявку.</p></div>
+    ${pending.length ? pending.map(e => `<div class="card">
+      <h3>${esc(e.title)}</h3><p>${esc(e.desc)} · ${e.date}</p>
+      ${e.evidence ? '<p>Подтверждение · ' + esc(e.evidence) + '</p>' : ''}
+      <div class="approval-progress">${approvalProgress(e)}</div>
+      <div class="participation-list">${e.participants.map(p => `<div class="review-participation">
+        <div><strong>${esc(user(p.id)?.name)}</strong><small>${esc(participationRole(e, p))}</small>${participationComment(p)}</div>
+        <div>${fmt(p.proposedPoints ?? p.points)} балл.</div>
+      </div>`).join('')}</div>
+      ${approvalBallots(e).some(v => v.admin === demoRole)
+        ? '<p class="muted">Ваш голос учтён. Ожидается решение остальных администраторов.</p>'
+        : `<div class="row review-actions"><button type="button" class="primary" onclick="castApprovalVote(${e.id},'yes')">За</button>
+          <button type="button" onclick="castApprovalVote(${e.id},'no')">Против</button></div>`}
+    </div>`).join('') : '<div class="card">Нет заявок на согласовании.</div>'}
+    <div class="card"><h3>Завершённые решения</h3>
+      ${decisions.map(e => `<details><summary>${esc(e.title)} · ${e.status === 'approved' ? 'Подтверждено' : e.status === 'void' ? 'Аннулировано' : 'Отклонено'}</summary>
+        <ul>${e.participants.map(p => `<li>${esc(user(p.id)?.name)} · ${esc(participationRole(e, p))} · ${pointsBreakdown(e, p)}${participationComment(p)}</li>`).join('')}</ul>
+        ${e.votes.map(v => v.admin
+          ? `<p><b>${roleNames[v.admin]}</b> · ${choiceLabels[v.choice]}</p>`
+          : `<p><b>${esc(v.reviewer)}</b> · ${e.participants.map(p => esc(user(p.id)?.name) + ' ' + fmt(v.scores?.[p.id] ?? v.points)).join(', ')}<br>${esc(v.reason)}</p>`).join('')}
+      </details>`).join('') || 'Пока нет решений.'}</div>`;
+}
+
+function castApprovalVote(id, choice) {
+  if (!adminIds.includes(demoRole) || (choice !== 'yes' && choice !== 'no')) return;
+  const e = s.events.find(e => e.id === id);
+  if (e?.status !== 'pending') return;
+  const ballots = approvalBallots(e);
+  if (ballots.some(v => v.admin === demoRole)) return;
+
+  e.votes.push({admin: demoRole, choice});
+  const hasMajority = ballots.some(v => v.choice === choice);
+  if (hasMajority) {
+    e.status = choice === 'yes' ? 'approved' : 'rejected';
+    if (e.status === 'approved') {
+      for (const p of e.participants) p.points = p.proposedPoints ?? p.points;
+    }
+  }
+  audit('Голос администратора', e.title + ' · ' + roleNames[demoRole] + ' · ' + choiceLabels[choice] +
+    (hasMajority ? ' · ' + (choice === 'yes' ? 'Событие утверждено' : 'Событие отклонено') : ''));
+  render();
+}
