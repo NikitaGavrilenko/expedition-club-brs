@@ -51,7 +51,6 @@ function newEvent() {
     <label for="edesc">Описание / результат</label><textarea id="edesc" rows="3" placeholder="Что произошло или что сделано"></textarea>
     <div id="customFields" hidden><div class="grid">
       <div><label for="epoints">Баллы по умолчанию</label><input id="epoints" type="number" min="1" max="1000" required value="10" oninput="syncParticipation()"></div>
-      <div><label for="eevidence">Подтверждение результата</label><input id="eevidence" required placeholder="Ссылка, документ, отчёт"></div>
     </div></div>
     <fieldset class="participants">
       <legend>Участники</legend>
@@ -241,7 +240,6 @@ function saveClubEvent(ev) {
     status: 'pending',
     participants, votes: [],
     desc: document.getElementById('edesc').value,
-    evidence: custom ? document.getElementById('eevidence').value : '',
   };
   s.events.push(e);
   const breakdown = participants.map(p => participationSummary(e, p));
@@ -272,7 +270,6 @@ function approve() {
     <p>Два голоса «За» утверждают событие и предложенные баллы. Два голоса «Против» отклоняют заявку.</p></div>
     ${pending.length ? pending.map(e => `<div class="card">
       <h3>${esc(e.title)}</h3><p>${esc(e.desc)} · ${e.date}</p>
-      ${e.evidence ? '<p>Подтверждение · ' + esc(e.evidence) + '</p>' : ''}
       <div class="approval-progress">${approvalProgress(e)}</div>
       <div class="participation-list">${e.participants.map(p => `<div class="review-participation">
         <div><strong>${esc(user(p.id)?.name)}</strong><small>${esc(participationRole(e, p))}</small>${participationComment(p)}</div>
