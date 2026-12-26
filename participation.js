@@ -1,4 +1,6 @@
 const retiredEventTypes = new Set(['organize', 'lead']);
+const sportTripCategories = [1, 2, 3, 4, 5, 6];
+const sportTripBonusPerCategory = 5;
 
 function availableEventTypes() {
   return s.types.filter(t => !retiredEventTypes.has(t.id));
@@ -17,6 +19,18 @@ function participationRole(e, p) {
 function eventDateLabel(e) {
   const end = esc(e.date);
   return e.startDate && e.startDate !== e.date ? esc(e.startDate) + ' — ' + end : end;
+}
+
+function eventTitle(e) {
+  const difficulty = e.type === 'sport-trip' && sportTripCategories.includes(e.difficulty)
+    ? ' · ' + e.difficulty + ' к. с.'
+    : '';
+  return esc(e.title) + difficulty;
+}
+
+function sportTripPoints(template, difficulty) {
+  const base = Math.round(template.points * 100);
+  return (base + (difficulty - 1) * sportTripBonusPerCategory * 100) / 100;
 }
 
 function pointsBreakdown(e, p) {
@@ -50,6 +64,12 @@ function newEvent() {
     <div class="grid">
       <div><label for="etype">Тип события</label>
         <select id="etype" onchange="updateForm()">${availableEventTypes().map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select>
+        <div id="sport-trip-fields" hidden>
+          <label for="sport-trip-category">Категория сложности</label>
+          <select id="sport-trip-category" onchange="syncParticipation()" disabled>
+            ${sportTripCategories.map(category => `<option value="${category}">${category} к. с. · ${fmt(sportTripPoints(type('sport-trip'), category))} балл.</option>`).join('')}
+          </select>
+        </div>
       </div>
       <div>
         <label id="event-date-label" for="edate">Дата события</label>
@@ -118,7 +138,9 @@ function formType() {
 }
 
 function basePoints(t) {
-  return t.id === 'custom' ? document.getElementById('epoints').value : String(t.points);
+  if (t.id === 'custom') return document.getElementById('epoints').value;
+  if (t.id === 'sport-trip') return String(sportTripPoints(t, Number(document.getElementById('sport-trip-category').value)));
+  return String(t.points);
 }
 
 function updateEventDates() {
@@ -133,10 +155,13 @@ function updateEventDates() {
 }
 
 function updateForm() {
-  const custom = formType().id === 'custom';
+  const kind = formType().id;
+  const custom = kind === 'custom';
   const fields = document.getElementById('customFields');
   fields.hidden = !custom;
   fields.querySelectorAll('input').forEach(input => input.disabled = !custom);
+  document.getElementById('sport-trip-fields').hidden = kind !== 'sport-trip';
+  document.getElementById('sport-trip-category').disabled = kind !== 'sport-trip';
   syncParticipation();
 }
 
@@ -185,6 +210,7 @@ function syncParticipation() {
     const role = row.querySelector('.participation-role');
     const score = row.querySelector('.participation-points');
     role.disabled = score.disabled = !selected;
+    score.max = Math.max(1000, Number(points));
     syncRole(role);
     updateDefault(score, points);
     showAdjustment(score);
@@ -291,6 +317,7 @@ function saveClubEvent(ev) {
   const e = {
     id: s.next++, type: t.id, cat: t.cat, title, date,
     ...(period ? {startDate} : {}),
+    ...(t.id === 'sport-trip' ? {difficulty: Number(document.getElementById('sport-trip-category').value)} : {}),
     points: Number(basePoints(t)), version: s.rules.version,
     status: 'pending',
     participants, votes: [],
@@ -324,7 +351,7 @@ function approve() {
   return `<div class="card"><h2>Согласование</h2>
     <p>Два голоса «За» утверждают событие и предложенные баллы. Два голоса «Против» отклоняют заявку.</p></div>
     ${pending.length ? pending.map(e => `<div class="card">
-      <h3>${esc(e.title)}</h3><p>${eventDateLabel(e)}${e.desc ? ' · ' + esc(e.desc) : ''}</p>
+      <h3>${eventTitle(e)}</h3><p>${eventDateLabel(e)}${e.desc ? ' · ' + esc(e.desc) : ''}</p>
       <div class="approval-progress">${approvalProgress(e)}</div>
       <div class="participation-list">${e.participants.map(p => `<div class="review-participation">
         <div><strong>${esc(user(p.id)?.name)}</strong><small>${esc(participationRole(e, p))}</small>${participationComment(p)}</div>
@@ -336,7 +363,7 @@ function approve() {
           <button type="button" onclick="castApprovalVote(${e.id},'no')">Против</button></div>`}
     </div>`).join('') : '<div class="card">Нет заявок на согласовании.</div>'}
     <div class="card"><h3>Завершённые решения</h3>
-      ${decisions.map(e => `<details><summary>${esc(e.title)} · ${eventDateLabel(e)} · ${e.status === 'approved' ? 'Подтверждено' : e.status === 'void' ? 'Аннулировано' : 'Отклонено'}</summary>
+      ${decisions.map(e => `<details><summary>${eventTitle(e)} · ${eventDateLabel(e)} · ${e.status === 'approved' ? 'Подтверждено' : e.status === 'void' ? 'Аннулировано' : 'Отклонено'}</summary>
         <ul>${e.participants.map(p => `<li>${esc(user(p.id)?.name)} · ${esc(participationRole(e, p))} · ${pointsBreakdown(e, p)}${participationComment(p)}</li>`).join('')}</ul>
         ${e.votes.map(v => v.admin
           ? `<p><b>${roleNames[v.admin]}</b> · ${choiceLabels[v.choice]}</p>`
