@@ -283,6 +283,8 @@ label {
 }
 form { min-width: 0; }
 .event-form, .review-form { max-width: 900px; }
+.period-toggle { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+.period-toggle input { margin: 0; }
 .event-search { max-width: 420px; margin-bottom: 12px; }
 #customFields { margin: 5px 0 12px; }
 

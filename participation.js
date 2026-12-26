@@ -14,6 +14,11 @@ function participationRole(e, p) {
   return p.role ?? defaultRole(e.type);
 }
 
+function eventDateLabel(e) {
+  const end = esc(e.date);
+  return e.startDate && e.startDate !== e.date ? esc(e.startDate) + ' — ' + end : end;
+}
+
 function pointsBreakdown(e, p) {
   if (p.proposedPoints === undefined) return fmt(p.points);
   if (e.type === 'custom') {
@@ -46,7 +51,15 @@ function newEvent() {
       <div><label for="etype">Тип события</label>
         <select id="etype" onchange="updateForm()">${availableEventTypes().map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select>
       </div>
-      <div><label for="edate">Дата выполнения</label><input id="edate" type="date" required max="${TODAY}" value="${TODAY}"></div>
+      <div>
+        <label id="event-date-label" for="edate">Дата события</label>
+        <input id="edate" type="date" required max="${TODAY}" value="${TODAY}" oninput="updateEventDates()">
+        <label class="period-toggle"><input id="event-period" type="checkbox" onchange="updateEventDates()"> Указать начало и конец</label>
+        <div id="event-end-fields" hidden>
+          <label for="event-end">Дата окончания</label>
+          <input id="event-end" type="date" required disabled max="${TODAY}">
+        </div>
+      </div>
     </div>
     <label for="etitle">Название</label><input id="etitle" required placeholder="Например: ПВД в Подмосковье">
     <label for="edesc">Описание / результат</label><textarea id="edesc" rows="3" placeholder="Что произошло или что сделано"></textarea>
@@ -106,6 +119,17 @@ function formType() {
 
 function basePoints(t) {
   return t.id === 'custom' ? document.getElementById('epoints').value : String(t.points);
+}
+
+function updateEventDates() {
+  const period = document.getElementById('event-period').checked;
+  const start = document.getElementById('edate').value;
+  const end = document.getElementById('event-end');
+  document.getElementById('event-date-label').textContent = period ? 'Дата начала' : 'Дата события';
+  document.getElementById('event-end-fields').hidden = !period;
+  end.disabled = !period;
+  end.min = start;
+  if (period && !end.value) end.value = start;
 }
 
 function updateForm() {
@@ -232,13 +256,15 @@ function resetParticipation(button) {
 function saveClubEvent(ev) {
   ev.preventDefault();
   const t = formType();
-  const date = document.getElementById('edate').value;
+  const startDate = document.getElementById('edate').value;
+  const period = document.getElementById('event-period').checked;
+  const date = period ? document.getElementById('event-end').value : startDate;
   const title = document.getElementById('etitle').value.trim();
   const custom = t.id === 'custom';
   const selected = [...ev.target.querySelectorAll('.member:checked')];
   if (!title) return alert('Введите название');
   if (!selected.length) return alert('Выберите участников');
-  if (selected.some(input => day(date, user(Number(input.value)).joined) < 0)) {
+  if (selected.some(input => day(startDate, user(Number(input.value)).joined) < 0)) {
     return alert('Дата события раньше вступления одного из участников');
   }
   const participantsRows = selected.map(input => input.closest('.participation-row'));
@@ -264,6 +290,7 @@ function saveClubEvent(ev) {
 
   const e = {
     id: s.next++, type: t.id, cat: t.cat, title, date,
+    ...(period ? {startDate} : {}),
     points: Number(basePoints(t)), version: s.rules.version,
     status: 'pending',
     participants, votes: [],
@@ -297,7 +324,7 @@ function approve() {
   return `<div class="card"><h2>Согласование</h2>
     <p>Два голоса «За» утверждают событие и предложенные баллы. Два голоса «Против» отклоняют заявку.</p></div>
     ${pending.length ? pending.map(e => `<div class="card">
-      <h3>${esc(e.title)}</h3><p>${esc(e.desc)} · ${e.date}</p>
+      <h3>${esc(e.title)}</h3><p>${eventDateLabel(e)}${e.desc ? ' · ' + esc(e.desc) : ''}</p>
       <div class="approval-progress">${approvalProgress(e)}</div>
       <div class="participation-list">${e.participants.map(p => `<div class="review-participation">
         <div><strong>${esc(user(p.id)?.name)}</strong><small>${esc(participationRole(e, p))}</small>${participationComment(p)}</div>
@@ -309,7 +336,7 @@ function approve() {
           <button type="button" onclick="castApprovalVote(${e.id},'no')">Против</button></div>`}
     </div>`).join('') : '<div class="card">Нет заявок на согласовании.</div>'}
     <div class="card"><h3>Завершённые решения</h3>
-      ${decisions.map(e => `<details><summary>${esc(e.title)} · ${e.status === 'approved' ? 'Подтверждено' : e.status === 'void' ? 'Аннулировано' : 'Отклонено'}</summary>
+      ${decisions.map(e => `<details><summary>${esc(e.title)} · ${eventDateLabel(e)} · ${e.status === 'approved' ? 'Подтверждено' : e.status === 'void' ? 'Аннулировано' : 'Отклонено'}</summary>
         <ul>${e.participants.map(p => `<li>${esc(user(p.id)?.name)} · ${esc(participationRole(e, p))} · ${pointsBreakdown(e, p)}${participationComment(p)}</li>`).join('')}</ul>
         ${e.votes.map(v => v.admin
           ? `<p><b>${roleNames[v.admin]}</b> · ${choiceLabels[v.choice]}</p>`
