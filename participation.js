@@ -29,8 +29,39 @@ function eventTitle(e) {
 }
 
 function sportTripPoints(template, difficulty) {
+  const configured = template.categoryPoints?.[difficulty];
+  if (configured !== undefined) return configured;
   const base = Math.round(template.points * 100);
   return (base + (difficulty - 1) * sportTripBonusPerCategory * 100) / 100;
+}
+
+function sportTripCategoryField(category) {
+  return 'sport-trip-category-' + category;
+}
+
+function eventTemplateRows() {
+  return availableEventTypes().filter(t => t.id !== 'custom').flatMap(t => t.id === 'sport-trip'
+    ? sportTripCategories.map(category => ({
+      id: sportTripCategoryField(category),
+      name: t.name + ' · ' + category + ' к. с.',
+      cat: t.cat,
+      points: sportTripPoints(t, category),
+    }))
+    : [t]);
+}
+
+function saveTemplatePoints(data) {
+  for (const t of availableEventTypes()) {
+    if (t.id === 'sport-trip') {
+      t.categoryPoints = Object.fromEntries(sportTripCategories.map(category => {
+        const value = data.get(sportTripCategoryField(category));
+        return [category, value === null ? sportTripPoints(t, category) : Number(value)];
+      }));
+      t.points = t.categoryPoints[1];
+    } else if (data.has(t.id)) {
+      t.points = Number(data.get(t.id));
+    }
+  }
 }
 
 function pointsBreakdown(e, p) {
