@@ -1,7 +1,8 @@
-const roleOptions = [
-  'Участник', 'Руководитель', 'Организатор', 'Завпит', 'Завснар',
-  'Инструктор', 'Помощник', 'Докладчик',
-];
+const retiredEventTypes = new Set(['organize', 'lead']);
+
+function availableEventTypes() {
+  return s.types.filter(t => !retiredEventTypes.has(t.id));
+}
 
 function defaultRole(typeId) {
   if (typeId === 'organize') return 'Организатор';
@@ -19,7 +20,7 @@ function pointsBreakdown(e, p) {
     if (p.points === null) return fmt(p.proposedPoints) + ' предложено';
     return fmt(p.points) + ' · предложено ' + fmt(p.proposedPoints);
   }
-  const adjustment = p.proposedPoints - e.points;
+  const adjustment = Math.round((p.proposedPoints - e.points) * 100) / 100;
   const display = fmt(p.points ?? p.proposedPoints);
   if (adjustment === 0) return display;
   const sign = adjustment > 0 ? ' + ' : ' − ';
@@ -43,14 +44,14 @@ function newEvent() {
   <form class="event-form" onsubmit="saveClubEvent(event)">
     <div class="grid">
       <div><label for="etype">Тип события</label>
-        <select id="etype" onchange="updateForm()">${s.types.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select>
+        <select id="etype" onchange="updateForm()">${availableEventTypes().map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select>
       </div>
       <div><label for="edate">Дата выполнения</label><input id="edate" type="date" required max="${TODAY}" value="${TODAY}"></div>
     </div>
     <label for="etitle">Название</label><input id="etitle" required placeholder="Например: ПВД в Подмосковье">
     <label for="edesc">Описание / результат</label><textarea id="edesc" rows="3" placeholder="Что произошло или что сделано"></textarea>
     <div id="customFields" hidden><div class="grid">
-      <div><label for="epoints">Баллы по умолчанию</label><input id="epoints" type="number" min="1" max="1000" required value="10" oninput="syncParticipation()"></div>
+      <div><label for="epoints">Баллы по умолчанию</label><input id="epoints" type="number" inputmode="decimal" min="0.01" max="1000" step="0.01" required value="10" oninput="syncParticipation()"></div>
     </div></div>
     <fieldset class="participants">
       <legend>Участники</legend>
@@ -62,17 +63,24 @@ function newEvent() {
         <label class="member-choice"><input id="selected-only" type="checkbox" onchange="filterParticipants()"> Только выбранные</label>
       </div>
       <div class="row"><button id="select-members" type="button" onclick="selectMembers(true)">Выбрать всех</button><button id="clear-members" type="button" onclick="selectMembers(false)">Снять весь выбор</button></div>
-      <datalist id="participationRoles">${roleOptions.map(role => `<option value="${role}">`).join('')}</datalist>
       <div class="participation-list">${s.users.map(u => `<div class="participation-row">
         <label class="member-choice"><input class="member" type="checkbox" value="${u.id}" onchange="syncParticipation()"> ${esc(u.name)}${nameCounts.get(u.name) > 1 ? ` <small>${memberLogin(u.id)}</small>` : ''}</label>
         <div class="participation-fields" hidden>
-          <label>Роль<input class="participation-role" list="participationRoles" required maxlength="80" oninput="markParticipationEdit(this)" oninvalid="revealInvalidParticipation(this)"></label>
+          <div class="role-fields">
+            <label>Роль<select class="participation-role" onchange="syncRole(this)">
+              <option value="Участник">Участник</option>
+              <option value="Руководитель">Руководитель</option>
+              <option value="custom">Своя роль</option>
+            </select></label>
+            <label hidden>Название роли<input class="custom-role" required disabled maxlength="80"
+              placeholder="Например, завпит" oninvalid="revealInvalidParticipation(this)"></label>
+          </div>
           <div class="participation-score">
             <label for="points-${u.id}">Баллы</label>
             <div class="score-stepper">
-              <button type="button" aria-label="Уменьшить на 1 балл" onclick="stepParticipation(this, -1)">−</button>
-              <input id="points-${u.id}" class="participation-points" type="number" min="0" max="1000" required oninput="markParticipationEdit(this)" oninvalid="revealInvalidParticipation(this)">
-              <button type="button" aria-label="Увеличить на 1 балл" onclick="stepParticipation(this, 1)">+</button>
+              <button type="button" aria-label="Уменьшить на полбалла" onclick="stepParticipation(this, -0.5)">−</button>
+              <input id="points-${u.id}" class="participation-points" type="number" inputmode="decimal" min="0" max="1000" step="0.01" required oninput="markParticipationEdit(this)" oninvalid="revealInvalidParticipation(this)">
+              <button type="button" aria-label="Увеличить на полбалла" onclick="stepParticipation(this, 0.5)">+</button>
             </div>
           </div>
           <button type="button" class="participation-reset" onclick="resetParticipation(this)" title="Вернуть роль и баллы по умолчанию">Сбросить</button>
@@ -126,7 +134,7 @@ function showAdjustment(input) {
   minus.setAttribute('aria-disabled', String(input.valueAsNumber <= Number(input.min)));
   plus.setAttribute('aria-disabled', String(input.valueAsNumber >= Number(input.max)));
   const base = Number(input.dataset.default);
-  const change = input.valueAsNumber - base;
+  const change = Math.round((input.valueAsNumber - base) * 100) / 100;
   label.hidden = !input.dataset.default || !input.validity.valid || !change;
   if (!label.hidden) {
     label.textContent = fmt(input.valueAsNumber) + ' = ' + fmt(base) +
@@ -137,9 +145,10 @@ function showAdjustment(input) {
 function stepParticipation(button, step) {
   const input = button.closest('.score-stepper').querySelector('input');
   const value = Number.isFinite(input.valueAsNumber)
-    ? Math.round(input.valueAsNumber)
+    ? input.valueAsNumber
     : Number(input.dataset.default);
-  input.value = Math.max(Number(input.min), Math.min(Number(input.max), value + step));
+  const adjusted = Math.round((value + step) * 100) / 100;
+  input.value = Math.max(Number(input.min), Math.min(Number(input.max), adjusted));
   markParticipationEdit(input);
 }
 
@@ -152,7 +161,7 @@ function syncParticipation() {
     const role = row.querySelector('.participation-role');
     const score = row.querySelector('.participation-points');
     role.disabled = score.disabled = !selected;
-    updateDefault(role, defaultRole(t.id));
+    syncRole(role);
     updateDefault(score, points);
     showAdjustment(score);
   }
@@ -160,6 +169,12 @@ function syncParticipation() {
     ? 'Администраторы голосуют за событие и предложенные баллы. Для утверждения нужны два голоса «За».'
     : 'Базовые баллы по шаблону · ' + points + ' · версия правил ' + s.rules.version;
   filterParticipants();
+}
+
+function syncRole(select) {
+  const input = select.closest('.role-fields').querySelector('.custom-role');
+  input.parentElement.hidden = select.value !== 'custom';
+  input.disabled = select.disabled || input.parentElement.hidden;
 }
 
 function filterParticipants() {
@@ -204,10 +219,14 @@ function selectMembers(selected) {
 }
 
 function resetParticipation(button) {
-  button.closest('.participation-fields').querySelectorAll('input').forEach(input => {
-    input.value = input.dataset.default;
-    markParticipationEdit(input);
-  });
+  const fields = button.closest('.participation-fields');
+  const role = fields.querySelector('.participation-role');
+  role.value = 'Участник';
+  fields.querySelector('.custom-role').value = '';
+  syncRole(role);
+  const score = fields.querySelector('.participation-points');
+  score.value = score.dataset.default;
+  markParticipationEdit(score);
 }
 
 function saveClubEvent(ev) {
@@ -222,12 +241,21 @@ function saveClubEvent(ev) {
   if (selected.some(input => day(date, user(Number(input.value)).joined) < 0)) {
     return alert('Дата события раньше вступления одного из участников');
   }
+  const participantsRows = selected.map(input => input.closest('.participation-row'));
+  const blankRole = participantsRows.map(row => row.querySelector('.custom-role'))
+    .find(input => !input.disabled && !input.value.trim());
+  if (blankRole) {
+    revealInvalidParticipation(blankRole);
+    blankRole.focus();
+    return alert('Введите название своей роли');
+  }
   const participants = selected.map(input => {
     const row = input.closest('.participation-row');
     const proposedPoints = row.querySelector('.participation-points').valueAsNumber;
+    const role = row.querySelector('.participation-role').value;
     return {
       id: Number(input.value),
-      role: row.querySelector('.participation-role').value.trim() || defaultRole(t.id),
+      role: role === 'custom' ? row.querySelector('.custom-role').value.trim() : role,
       comment: row.querySelector('.participation-note-input').value.trim(),
       proposedPoints,
       points: null,
